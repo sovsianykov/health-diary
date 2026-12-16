@@ -1,0 +1,73 @@
+const ru = {
+  locale: "ru-RU",
+  navigation: "Навигация",
+  more: "Ещё",
+  add: "Добавить",
+  settings: "Настройки",
+  zone: "Часовой пояс",
+  automatic: "Как на устройстве",
+  lock: "Автоблокировка, мин",
+  defaults: "Сбросить настройки",
+  confirmReset: "Вернуть русский язык, системную тему, часовой пояс устройства и блокировку через 5 минут? Записи и ключи сохранятся.",
+  zoneHint: "Зона действует для новых записей. Сохранённые события и курсы сохраняют свою зону.",
+  close: "Закрыть",
+  theme: "Тема",
+  system: "Системная",
+  light: "Светлая",
+  dark: "Тёмная",
+  choose: "Выбрать дату",
+  temporary: "Браузер ограничил хранение. Настройки действуют до перезагрузки.",
+  title: "Health Diary — личный дневник",
+  language: "Язык интерфейса",
+  preview: "Предпросмотр",
+  calendar: "Календарь",
+  today: "Сегодня",
+  diary: "Дневник",
+  loading: "Определяем дату…",
+  previous: "Предыдущая неделя",
+  next: "Следующая неделя",
+  empty: "Записей за день нет",
+  hint: "Пока доступен только просмотр календаря.",
+  reset: "Перейти на сегодня",
+};
+
+const en: typeof ru = {
+  locale: "en-GB",
+  navigation: "Navigation",
+  more: "More",
+  add: "Add",
+  settings: "Settings",
+  zone: "Time zone",
+  automatic: "Device time zone",
+  lock: "Auto-lock, min",
+  defaults: "Reset preferences",
+  confirmReset: "Restore Russian, system theme, device time zone and a 5-minute lock? Entries and keys will be kept.",
+  zoneHint: "Applies to new entries. Existing events and courses keep their original time zone.",
+  close: "Close",
+  theme: "Theme",
+  system: "System",
+  light: "Light",
+  dark: "Dark",
+  choose: "Choose date",
+  temporary: "Browser storage is restricted. Preferences will reset on reload.",
+  title: "Health Diary — personal journal",
+  language: "Interface language",
+  preview: "Preview",
+  calendar: "Calendar",
+  today: "Today",
+  diary: "Diary",
+  loading: "Checking the date…",
+  previous: "Previous week",
+  next: "Next week",
+  empty: "No entries for this day",
+  hint: "Only the calendar is available in this preview.",
+  reset: "Go to today",
+};
+
+export const messages = { ru, en };
+export type Language = keyof typeof messages;
+export const languageKey = "health-diary.language";
+
+export function parseLanguage(value: string | null): Language {
+  return value === "en" ? "en" : "ru";
+}
