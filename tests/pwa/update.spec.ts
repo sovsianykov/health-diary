@@ -30,7 +30,9 @@ test("неудачное обновление сохраняет автоном�
 }) => {
   const upstream = new URL(baseURL!);
   const originalWorker = await readFile("public/sw.js", "utf8");
-  const manifest = await readFile(".next/server/app/manifest.webmanifest.body", "utf8");
+  const manifestResponse = await page.request.get("/manifest.webmanifest");
+  await expect(manifestResponse).toBeOK();
+  const manifest = await manifestResponse.text();
   const nextManifest = manifest + "\n";
   const nextWorker = originalWorker.replaceAll(digest(manifest), digest(nextManifest));
   expect(nextWorker).not.toBe(originalWorker);

@@ -21,7 +21,7 @@ export async function readPackage() {
   }
 }
 
-export async function savePackage(next: Vault, archive?: Pick<Vault, "vaultId" | "revision">) {
+export async function savePackage(next: Vault, archive?: Pick<Vault, "vaultId" | "revision">, initialUsage = 0) {
   const db = registry();
   const packages = db.table<Vault, string>("keyPackages");
   try {
@@ -42,7 +42,10 @@ export async function savePackage(next: Vault, archive?: Pick<Vault, "vaultId" |
                   : next.revision !== 1) {
         throw new Error("STALE_PACKAGE");
       }
-      if (!current) await usage.add(0, next.vaultId);
+      if (!Number.isSafeInteger(initialUsage) || initialUsage < 0 || initialUsage > encryptionLimit) {
+        throw new Error("INVALID_KEY_USAGE");
+      }
+      if (!current) await usage.add(initialUsage, next.vaultId);
       await packages.put(next, "local");
     });
   } finally {

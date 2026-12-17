@@ -30,6 +30,22 @@ export function openRepository(vaultId: string) {
   return {
     close: () => db.close(),
 
+    snapshot() {
+      return db.transaction("r", db.records, db.outbox, async () => ({
+        records: await db.records.toArray(),
+        operations: await db.outbox.toArray(),
+      }));
+    },
+
+    async importSnapshot(records: StoredRecord[], operations: PendingOperation[], signal: AbortSignal) {
+      await db.transaction("rw", db.records, db.outbox, async () => {
+        if (await db.records.count() || await db.outbox.count()) throw new Error("NOT_EMPTY");
+        await db.records.bulkAdd(records);
+        await db.outbox.bulkAdd(operations);
+        signal.throwIfAborted();
+      });
+    },
+
     watchRecords(onRows: (rows: StoredRecord[]) => void, onError: () => void) {
       const subscription = liveQuery(() => db.records.toArray()).subscribe({
         next: onRows, error: onError,

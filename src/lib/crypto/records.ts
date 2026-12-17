@@ -27,14 +27,20 @@ function parameters(header: Header, iv: Uint8Array<ArrayBuffer>) {
 export async function encryptRecord(
   session: Session, recordId: string, version: string, content: Uint8Array | null,
 ): Promise<Envelope> {
-  const { vaultId, revision, key, signal } = session;
+  return sealRecord(session, recordId, version, content, true);
+}
+
+async function sealRecord(
+  session: Session, recordId: string, version: string, content: Uint8Array | null, reserve = false,
+): Promise<Envelope> {
+  const { vaultId, key, signal } = session;
   signal.throwIfAborted();
   const header: Header = { vaultId, recordId, version, deleted: content === null, format: 1, keyVersion: 1 };
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const params = parameters(header, iv);
   const bytes = content === null ? new Uint8Array(0) : new Uint8Array(content);
   try {
-    await reserveEncryption(vaultId, revision);
+    if (reserve) await reserveEncryption(vaultId, session.revision);
     signal.throwIfAborted();
     const ciphertext = new Uint8Array(await crypto.subtle.encrypt(params, key, bytes));
     signal.throwIfAborted();
@@ -59,4 +65,15 @@ export async function decryptRecord(session: Session, recordId: string, envelope
     return null;
   }
   return bytes;
+}
+
+// Только для нового, ещё не опубликованного ключа. Бюджет фиксируется при активации.
+export async function migrateEnvelope(source: Session, target: Session, envelope: Envelope) {
+  const content = await decryptRecord(source, envelope.recordId, envelope);
+  try {
+    const id = envelope.recordId === source.vaultId ? target.vaultId : envelope.recordId;
+    return await sealRecord(target, id, envelope.version, content);
+  } finally {
+    content?.fill(0);
+  }
 }

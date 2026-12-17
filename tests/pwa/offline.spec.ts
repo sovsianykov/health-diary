@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 
 test("автоблокировка скрывает запись, открытые данные не покидают сеанс", async ({ page, context }) => {
@@ -134,3 +135,52 @@ async function setupVault(page: Page, password: string) {
   await expect(page.getByRole("navigation")).toBeVisible();
   return recovery;
 }
+
+test("перенос копии в пустой профиль без сети", async ({ page, browser, context }) => {
+  const password = crypto.randomUUID();
+  await setupVault(page, password);
+  const note = "synthetic-" + crypto.randomUUID();
+  await page.getByRole("navigation").getByRole("button", { name: "Добавить" }).click();
+  await page.getByLabel("Что заметили?").fill(note);
+  await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await expect(page.getByRole("article")).toContainText(note);
+  await context.setOffline(true);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Скачать зашифрованную копию" }).click();
+  const file = await (await download).path();
+  const clean = await browser.newContext();
+  try {
+    const target = await clean.newPage();
+    await target.goto(page.url());
+    await expect(target.getByText("Доступно без сети", { exact: true })).toBeVisible({ timeout: 20000 });
+    await clean.setOffline(true);
+    await target.reload();
+    await target.getByRole("button", { name: "Восстановить из файла" }).click();
+    const input = target.getByLabel("Файл копии");
+    const parts: string[] = JSON.parse(await readFile(file, "utf8"));
+    parts[4] = (parts[4][0] === "A" ? "B" : "A") + parts[4].slice(1);
+    await input.setInputFiles({
+      name: "damaged.hdb", mimeType: "application/octet-stream", buffer: Buffer.from(JSON.stringify(parts)),
+    });
+    await target.getByLabel("Пароль или ключ на момент создания копии").fill(password);
+    const next = crypto.randomUUID();
+    await target.getByLabel("Новый пароль").fill(next);
+    await target.getByLabel("Повторите пароль").fill(next);
+    await target.getByRole("button", { name: "Восстановить из файла" }).click();
+    const restoreForm = target.locator("form").filter({ has: input });
+    await expect(restoreForm.getByRole("alert")).toContainText("Копия не восстановлена");
+    await expect(target.locator("form code")).toHaveCount(0);
+    await expect(target.getByText(note)).toHaveCount(0);
+    await input.setInputFiles(file);
+    await target.getByRole("button", { name: "Восстановить из файла" }).click();
+    await target.getByLabel("Введите сохранённый ключ").fill(await target.locator("form code").innerText());
+    await target.getByRole("button", { name: "Ключ сохранён отдельно" }).click();
+    await expect(target.getByRole("article")).toContainText(note);
+    await target.reload();
+    await target.getByLabel("Мастер-пароль").fill(next);
+    await target.getByRole("button", { name: "Разблокировать", exact: true }).click();
+    await expect(target.getByRole("article")).toContainText(note);
+  } finally {
+    await clean.close();
+  }
+});

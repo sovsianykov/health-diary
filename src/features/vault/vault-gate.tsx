@@ -4,10 +4,18 @@ import { createContext, useCallback, useEffect, useRef, useState, type FormEvent
 import type { Session } from "@/lib/crypto/records";
 import { createVault, replacePassword, unlock, type Vault } from "@/lib/crypto/vault";
 import { readPackage, savePackage } from "@/lib/local-db/key-packages";
+import { activateRestore, exportBackup, maxBytes, prepareRestore, type RestoreDraft } from "../backup/archive";
 import type { Language } from "@/lib/i18n";
 
 const labels = {
   ru: {
+    backup: "Скачать зашифрованную копию", restore: "Восстановить из файла",
+    file: "Файл копии (.hdb, до 16 МиБ)", useKey: "Использовать ключ восстановления вместо пароля",
+    oldSecret: "Пароль или ключ на момент создания копии",
+    hint: "Восстановление создаст новый дневник с новым паролем и ключом. Настройки устройства не переносятся.",
+    count: "Записей с учётом удалённых",
+    backupError: "Не удалось создать копию. Проверьте доступ к хранилищу и размер дневника.",
+    restoreError: "Копия не восстановлена. Проверьте файл, пароль или ключ и свободное место. Нужен пустой профиль.",
     restart: "Начать заново",
     warning: "Новый дневник будет пустым. Старые записи останутся на устройстве в зашифрованном архиве. Открыть архив через интерфейс пока нельзя. Смена произойдёт только после подтверждения нового ключа.",
     create: "Создать хранилище", password: "Мастер-пароль", next: "Новый пароль",
@@ -22,6 +30,13 @@ const labels = {
     retry: "Повторить", wait: "Подождите…", local: "Только на этом устройстве · автоблокировка через {n} мин",
   },
   en: {
+    backup: "Download encrypted backup", restore: "Restore from file",
+    file: "Backup file (.hdb, up to 16 MiB)", useKey: "Use recovery key instead of password",
+    oldSecret: "Password or key used when the backup was created",
+    hint: "Restore creates a new diary with a new password and recovery key. Device settings are not included.",
+    count: "Records including deleted items",
+    backupError: "Backup failed. Check storage access and diary size.",
+    restoreError: "Restore failed. Check the file, password or key and free space. An empty profile is required.",
     restart: "Start over",
     warning: "The new diary will be empty. Your old encrypted vault will stay on this device. Opening the archive is not yet available in the app. The switch happens only after you confirm your new recovery key.",
     create: "Create vault", password: "Master password", next: "New password",
@@ -37,7 +52,7 @@ const labels = {
   },
 };
 
-type Screen = "loading" | "failed" | "preview" | "create" | "confirm" | "unlock" | "recover" | "change" | "open";
+type Screen = "loading" | "failed" | "restore" | "preview" | "create" | "confirm" | "unlock" | "recover" | "change" | "open";
 
 export const VaultContext = createContext<Session | null>(null);
 
@@ -49,8 +64,8 @@ export function VaultGate({ language, children, lockMinutes, onLock }: { languag
   const [screen, setScreen] = useState<Screen>("loading");
   const [session, setSession] = useState<Session | null>(null);
   const [archive, setArchive] = useState<Pick<Vault, "vaultId" | "revision"> | undefined>();
-  const [draft, setDraft] = useState<{ vault: Vault; code: string } | null>(null);
-  const [error, setError] = useState<"error" | "mismatch" | null>(null);
+  const [draft, setDraft] = useState<({ vault: Vault; code: string } | RestoreDraft) | null>(null);
+  const [error, setError] = useState<"error" | "backupError" | "restoreError" | "mismatch" | null>(null);
   const [busy, setBusy] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const generation = useRef(0);
@@ -163,6 +178,25 @@ export function VaultGate({ language, children, lockMinutes, onLock }: { languag
     };
   }, [screen, lock, reset, timeout]);
 
+  async function download() {
+    if (!session || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const content = await exportBackup(session);
+      session.signal.throwIfAborted();
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([content], { type: "application/octet-stream" }));
+      link.download = "health-diary-" + new Date().toISOString().slice(0, 10) + ".hdb";
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      link.click();
+    } catch {
+      if (!session.signal.aborted) setError("backupError");
+    } finally {
+      if (!session.signal.aborted) setBusy(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -170,7 +204,7 @@ export function VaultGate({ language, children, lockMinutes, onLock }: { languag
     const data = new FormData(event.currentTarget);
     const secret = String(data.get("secret") ?? "");
     const password = String(data.get("password") ?? "");
-    if (["create", "change", "recover"].includes(screen) &&
+    if (["create", "change", "recover", "restore"].includes(screen) &&
         (password !== data.get("repeat") || Array.from(password.trim()).length < 15)) {
       setError("mismatch");
       return;
@@ -178,6 +212,18 @@ export function VaultGate({ language, children, lockMinutes, onLock }: { languag
     setBusy(true);
     setError(null);
     try {
+      if (screen === "restore") {
+        const file = data.get("backup");
+        if (!(file instanceof File) || !file.size || file.size > maxBytes) throw new Error();
+        const abort = new AbortController();
+        controller.current = abort;
+        const result = await prepareRestore(await file.text(), data.has("useKey") ? "recovery" : "password",
+          secret, password, abort.signal);
+        if (generation.current !== token) return;
+        setDraft(result);
+        setScreen("confirm");
+        return;
+      }
       if (screen === "create") {
         const result = await createVault(password);
         if (generation.current !== token) return;
@@ -197,7 +243,11 @@ export function VaultGate({ language, children, lockMinutes, onLock }: { languag
       const key = await unlock(vault, draft ? "recovery" : "password", secret);
       if (generation.current !== token) return;
       if (draft) {
-        await savePackage(vault, archive);
+        if ("operations" in draft && controller.current) {
+          await activateRestore(draft, controller.current.signal);
+        } else {
+          await savePackage(vault, archive);
+        }
         setArchive(undefined);
         notifyLock();
       } else {
@@ -210,7 +260,7 @@ export function VaultGate({ language, children, lockMinutes, onLock }: { languag
       setSession({ vaultId: vault.vaultId, revision: vault.revision, key, signal: controller.current.signal });
       setScreen("open");
     } catch {
-      if (generation.current === token) setError("error");
+      if (generation.current === token) setError(screen === "restore" ? "restoreError" : "error");
     } finally {
       if (generation.current === token) setBusy(false);
     }
@@ -223,8 +273,13 @@ export function VaultGate({ language, children, lockMinutes, onLock }: { languag
       <div className="vault-actions mb-6 flex flex-wrap gap-2">
         {session ? <>
           <button onClick={lock}>{t.lock}</button>
-          <button onClick={() => setScreen("change")}>{t.change}</button>
-        </> : <button onClick={() => setScreen("create")}>{t.create}</button>}
+          <button disabled={busy} onClick={() => { setError(null); setScreen("change"); }}>{t.change}</button>
+          <button disabled={busy} onClick={download}>{busy ? t.wait : t.backup}</button>
+          {error && <p role="alert">{t[error]}</p>}
+        </> : <>
+          <button onClick={() => setScreen("create")}>{t.create}</button>
+          <button onClick={() => setScreen("restore")}>{t.restore}</button>
+        </>}
       </div>
       {children}
     </VaultContext.Provider>
@@ -236,13 +291,19 @@ export function VaultGate({ language, children, lockMinutes, onLock }: { languag
       <h1 className="text-2xl font-semibold">{title}</h1>
       <p className="text-sm text-muted">{t.local.replace("{n}", String(lockMinutes))}</p>
       {archive && <p className="text-sm text-muted">{t.warning}</p>}
+      {screen === "restore" && <>
+        <p>{t.hint}</p>
+        <label>{t.file}<input type="file" name="backup" required accept=".hdb" /></label>
+        <label><input type="checkbox" name="useKey" /> {t.useKey}</label>
+      </>}
       {draft && <>
+        {"records" in draft && <p>{t.count} · {draft.records.length}</p>}
         <p>{t.keep}</p>
         <code className="select-all break-all text-lg">{draft.code}</code>
       </>}
       {screen !== "create" && <label>
-        {draft ? t.confirm : screen === "recover" ? t.recovery : t.password}
-        <input required name="secret" type="password" autoComplete={draft || screen === "recover" ? "off" : "current-password"} />
+        {screen === "restore" ? t.oldSecret : draft ? t.confirm : screen === "recover" ? t.recovery : t.password}
+        <input required name="secret" type="password" autoComplete={screen === "restore" || draft || screen === "recover" ? "off" : "current-password"} />
       </label>}
       {screen !== "unlock" && !draft && <>
         <label>{screen === "create" ? t.password : t.next}
