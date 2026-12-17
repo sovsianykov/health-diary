@@ -9,6 +9,7 @@ import { zoneKey, lockKey, parseZone, parseLock, lockOptions, zones } from "@/fe
 import { ZoneContext } from "@/features/settings/zone";
 import { localMinute } from "@/lib/event-time";
 import { Diary } from "@/features/diary/diary";
+import { CloudAccess } from "@/components/cloud-access";
 import { OfflineStatus } from "@/components/offline-status";
 import { VaultGate } from "@/features/vault/vault-gate";
 const themeKey = "health-diary.theme";
@@ -25,6 +26,7 @@ export default function Home() {
   const timeZone = zone === "system" ? undefined : zone;
   const [temporary, setTemporary] = useState(false);
   const settings = useRef<HTMLDialogElement>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -53,7 +55,10 @@ export default function Home() {
 
   const [now, setNow] = useState<Date | null>(null);
   const [selection, setSelection] = useState<Date | null>(null);
-  const clearSelection = useCallback(() => setSelection(null), [setSelection]);
+  const onLock = useCallback(() => {
+    setSelection(null);
+    setSettingsOpen(false);
+  }, [setSelection, setSettingsOpen]);
 
   useEffect(() => {
     const refresh = () => setNow(new Date());
@@ -126,7 +131,7 @@ export default function Home() {
         </header>
         <OfflineStatus language={language} />
         <ZoneContext.Provider value={timeZone}>
-        <VaultGate language={language} lockMinutes={lockMinutes} onLock={clearSelection}>
+        <VaultGate language={language} lockMinutes={lockMinutes} onLock={onLock}>
           {!today && (
             <label className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface p-3 font-medium">
               {t.choose}
@@ -179,11 +184,14 @@ export default function Home() {
                 labels: t, diary: !today,
                 onToday: () => setSelection(null),
                 onDiary: () => setSelection(selection ?? currentDay ?? new Date()),
-                onMore: () => settings.current?.showModal(),
+                onMore: () => {
+                  settings.current?.showModal();
+                  setSettingsOpen(true);
+                },
               }}
             />
           )}
-          <dialog ref={settings} aria-labelledby="settings-title">
+          <dialog ref={settings} aria-labelledby="settings-title" onClose={() => setSettingsOpen(false)}>
             <h2 className="text-xl font-semibold" id="settings-title">{t.settings}</h2>
             <label className="my-6 grid gap-2 font-medium">
               {t.theme}
@@ -225,6 +233,7 @@ export default function Home() {
                 {lockOptions.map(minutes => <option key={minutes} value={minutes}>{minutes}</option>)}
               </select>
             </label>
+            {settingsOpen && <CloudAccess language={language} />}
             <button type="button" className="mb-3 w-full text-base" onClick={resetPreferences}>{t.defaults}</button>
             {temporary && <p role="status" className="mb-4 text-muted">{t.temporary}</p>}
             <form method="dialog">

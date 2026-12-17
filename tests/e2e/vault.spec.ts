@@ -106,7 +106,9 @@ test("план не создаёт факт автоматически, снят
   await dialog.getByLabel("Время через запятую").fill("08:00");
   await save.click();
   await expect(page.getByText("Нет отметки", { exact: true })).toBeVisible();
-  await page.getByRole("navigation").getByRole("button", { name: "Сегодня" }).click();
+  const today = page.getByRole("navigation").getByRole("button", { name: "Сегодня", exact: true });
+  await expect(today).toBeInViewport();
+  await today.click({ timeout: 5000 });
   const summary = page.getByRole("region", { name: "Сводка дня" });
   await expect(summary).toContainText("synthetic-med");
   await page.context().setOffline(true);

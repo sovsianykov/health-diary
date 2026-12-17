@@ -1,5 +1,67 @@
 import { expect, test, type Page } from "@playwright/test";
 
+test("автоблокировка скрывает запись, открытые данные не покидают сеанс", async ({ page, context }) => {
+  const marker = "synthetic-" + crypto.randomUUID();
+  const leaks = new Set<string>();
+  const check = (where: string, value: string) => {
+    if (value.includes(marker)) leaks.add(where);
+  };
+  context.on("request", request => {
+    check("request", request.url() + JSON.stringify(request.headers()) + (request.postData() ?? ""));
+  });
+  page.on("console", event => check("console", event.text()));
+  page.on("pageerror", error => check("error", error.message));
+  await page.clock.install();
+  await setupVault(page, crypto.randomUUID());
+  await expect(page.getByText("Доступно без сети", { exact: true })).toBeVisible({ timeout: 20000 });
+  await page.getByRole("navigation").getByRole("button", { name: "Добавить" }).click();
+  await page.getByLabel("Что заметили?").fill(marker);
+  await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await expect(page.getByRole("article")).toContainText(marker);
+  await page.clock.fastForward(301_000);
+  await expect(page.getByRole("button", { name: "Разблокировать", exact: true })).toBeVisible();
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  const exposed = await page.evaluate(async marker => {
+    const found = [];
+    if (document.documentElement.outerHTML.includes(marker)) found.push("DOM");
+    if (JSON.stringify([localStorage, sessionStorage]).includes(marker)) found.push("storage");
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) {
+        const response = await cache.match(request);
+        if (request.url.includes(marker) || (await response?.text())?.includes(marker)) found.push("cache");
+      }
+    }
+    let rows = 0;
+    for (const { name } of await indexedDB.databases()) {
+      if (!name?.startsWith("health-diary:")) continue;
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(name);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        for (const store of db.objectStoreNames) {
+          const values = await new Promise<unknown[]>((resolve, reject) => {
+            const request = db.transaction(store).objectStore(store).getAll();
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          if (store === "records") rows += values.length;
+          const serialized = JSON.stringify(values, (_, value) =>
+            value instanceof Uint8Array ? new TextDecoder().decode(value) : value);
+          if (serialized.includes(marker)) found.push(store);
+        }
+      } finally {
+        db.close();
+      }
+    }
+    return { found, rows };
+  }, marker);
+  expect(exposed.rows).toBeGreaterThan(0);
+  expect([...leaks, ...exposed.found]).toEqual([]);
+});
+
 test("холодный запуск и разблокировка без сети", async ({ page, context }) => {
   const password = crypto.randomUUID();
   await setupVault(page, password);
@@ -10,6 +72,9 @@ test("холодный запуск и разблокировка без сет�
   await page.getByRole("button", { name: "Сохранить", exact: true }).click();
   await expect(page.getByRole("article")).toContainText(note);
   await page.evaluate(() => fetch("/api/sync/status"));
+  const authCacheControl = await page.evaluate(async () =>
+    (await fetch("/api/auth/session")).headers.get("Cache-Control"));
+  expect(authCacheControl).toContain("no-store");
   const paths = await page.evaluate(async () => {
     const urls = [];
     for (const name of await caches.keys()) {
@@ -32,6 +97,29 @@ test("холодный запуск и разблокировка без сет�
   await cold.getByRole("button", { name: "Разблокировать", exact: true }).click();
   await expect(cold.getByRole("article")).toContainText(note);
   expect(await cold.evaluate(() => fetch("/api/sync/status").then(() => true, () => false))).toBe(false);
+});
+
+test("после повторного запуска доступ к облаку проверяется без перехода в Google", async ({ page, context }) => {
+  const user = { id: crypto.randomUUID() };
+  let available = true;
+  await context.route("**/api/auth/session", route => route.fulfill(available
+    ? { json: { user } }
+    : { status: 502, json: { error: "AUTH_UNAVAILABLE" } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ещё", exact: true }).click();
+  await expect(page.getByText("Владелец вошёл.")).toBeVisible();
+  await page.close();
+
+  available = false;
+  const reopened = await context.newPage();
+  await reopened.goto("/");
+  await reopened.getByRole("button", { name: "Ещё", exact: true }).click();
+  await expect(reopened.getByText("Сервер недоступен. Дневник работает локально.")).toBeVisible();
+  await expect(reopened.getByRole("link", { name: "Войти через Google" })).toHaveCount(0);
+
+  available = true;
+  await reopened.getByRole("button", { name: "Проверить доступ" }).click();
+  await expect(reopened.getByRole("link", { name: "Выйти из облака" })).toBeVisible();
 });
 
 async function setupVault(page: Page, password: string) {

@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // URL возврата Google содержит одноразовый код и состояние OAuth.
+  logging: { incomingRequests: { ignore: [/\/api\/auth\/callback\//] } },
+  // В мобильных тестах значок Dev Tools может перекрывать нижнюю навигацию.
+  ...(process.env.HEALTH_DIARY_E2E === "1" ? { devIndicators: false as const } : {}),
   async headers() {
     return [{
       source: "/sw.js",
