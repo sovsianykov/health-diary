@@ -2,8 +2,8 @@ import { expect, it } from "vitest";
 import { createVault, replacePassword, unlock } from "../../src/lib/crypto/vault";
 
 it("обе обёртки открывают один ключ даже после смены пароля и восстановления", async () => {
-  const first = crypto.randomUUID();
-  const second = crypto.randomUUID();
+  const first = "abcdef";
+  const second = "123456";
   const third = crypto.randomUUID();
   const { vault, code } = await createVault(first);
   const key = await unlock(vault, "password", first);

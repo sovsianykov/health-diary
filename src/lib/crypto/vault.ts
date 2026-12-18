@@ -69,7 +69,7 @@ async function open(vault: Vault, method: Method, secret: string) {
 }
 
 function checkPassword(password: string) {
-  if (Array.from(password.trim()).length < 15) throw new Error("SHORT_PASSWORD");
+  if (Array.from(password.trim()).length < 6) throw new Error("SHORT_PASSWORD");
 }
 
 export async function createVault(password: string) {

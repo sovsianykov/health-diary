@@ -19,13 +19,13 @@ const labels = {
     restart: "Начать заново",
     warning: "Новый дневник будет пустым. Старые записи останутся на устройстве в зашифрованном архиве. Открыть архив через интерфейс пока нельзя. Смена произойдёт только после подтверждения нового ключа.",
     create: "Создать хранилище", password: "Мастер-пароль", next: "Новый пароль",
-    repeat: "Повторите пароль", rule: "Используйте уникальную фразу от 15 символов.",
+    repeat: "Повторите пароль", rule: "Используйте уникальную фразу от 6 символов.",
     recovery: "Ключ восстановления", recover: "Восстановить доступ", change: "Сменить пароль",
     keep: "Сохраните ключ отдельно от устройства. После подтверждения мы больше его не покажем. Без пароля и ключа доступ будет потерян.",
     confirm: "Введите сохранённый ключ", saved: "Ключ сохранён отдельно",
     unlock: "Разблокировать", lock: "Заблокировать", cancel: "Отмена",
     error: "Не удалось выполнить действие. Проверьте введённые данные и доступ к хранилищу.",
-    mismatch: "Пароли должны совпадать и содержать не менее 15 символов.",
+    mismatch: "Пароли должны совпадать и содержать не менее 6 символов.",
     failed: "Хранилище недоступно. Проверьте HTTPS и разрешение на хранение данных.",
     retry: "Повторить", wait: "Подождите…", local: "Только на этом устройстве · автоблокировка через {n} мин",
   },
@@ -40,13 +40,13 @@ const labels = {
     restart: "Start over",
     warning: "The new diary will be empty. Your old encrypted vault will stay on this device. Opening the archive is not yet available in the app. The switch happens only after you confirm your new recovery key.",
     create: "Create vault", password: "Master password", next: "New password",
-    repeat: "Repeat password", rule: "Use a unique passphrase of at least 15 characters.",
+    repeat: "Repeat password", rule: "Use a unique passphrase of at least 6 characters.",
     recovery: "Recovery key", recover: "Recover access", change: "Change password",
     keep: "Store the key separately from this device. It will not be shown again. Losing both your password and key means losing access.",
     confirm: "Enter the saved key", saved: "I saved the key separately",
     unlock: "Unlock", lock: "Lock", cancel: "Cancel",
     error: "Action failed. Check your input and access to browser storage.",
-    mismatch: "Passwords must match and contain at least 15 characters.",
+    mismatch: "Passwords must match and contain at least 6 characters.",
     failed: "Vault unavailable. Check HTTPS and browser storage permissions.",
     retry: "Retry", wait: "Please wait…", local: "This device only · locks after {n} min of inactivity",
   },
@@ -205,7 +205,7 @@ export function VaultGate({ language, children, lockMinutes, onLock }: { languag
     const secret = String(data.get("secret") ?? "");
     const password = String(data.get("password") ?? "");
     if (["create", "change", "recover", "restore"].includes(screen) &&
-        (password !== data.get("repeat") || Array.from(password.trim()).length < 15)) {
+        (password !== data.get("repeat") || Array.from(password.trim()).length < 6)) {
       setError("mismatch");
       return;
     }
@@ -307,7 +307,7 @@ export function VaultGate({ language, children, lockMinutes, onLock }: { languag
       </label>}
       {screen !== "unlock" && !draft && <>
         <label>{screen === "create" ? t.password : t.next}
-          <input required name="password" type="password" minLength={15} autoComplete="new-password" />
+          <input required name="password" type="password" minLength={6} autoComplete="new-password" />
         </label>
         <p className="text-sm text-muted">{t.rule}</p>
         <label>{t.repeat}<input required name="repeat" type="password" autoComplete="new-password" /></label>
